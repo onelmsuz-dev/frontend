@@ -132,13 +132,13 @@ export function PermanentDiscount({ studentId, studentName, groups = [], onDone 
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j?.error ?? "Saqlab bo'lmadi");
-      const a = j?.applied;
-      setQollandi(a?.periods
+      const a = j?.applied, q = j?.qaytdi;
+      setQollandi(a?.amount
         ? `Summa o'zgardi. Joriy oyga farqi qo'llandi: ${fmt(a.amount)} so'm`
-        : j?.mode === "TUZATILDI"
-          ? "Summa tuzatildi"
-          : v < r.value
-            ? "Summa o'zgardi. Joriy oy eski summada qoladi, yangisi keyingi oydan"
+        : q?.amount
+          ? `Summa o'zgardi. Joriy oyga ${fmt(q.amount)} so'm qarz qaytdi`
+          : j?.mode === "TUZATILDI"
+            ? "Summa tuzatildi"
             : "Summa o'zgardi — keyingi hisoblardan qo'llanadi");
       setTahrir(null);
       await mutate();
@@ -154,7 +154,12 @@ export function PermanentDiscount({ studentId, studentName, groups = [], onDone 
         method: "PATCH", headers: { "content-type": "application/json" },
         body: JSON.stringify({ isActive: !r.isActive }),
       });
-      if (!res.ok) throw new Error((await res.json())?.error ?? "Saqlab bo'lmadi");
+      const j = await res.json();
+      if (!res.ok) throw new Error(j?.error ?? "Saqlab bo'lmadi");
+      // To'xtatilsa joriy oy ham qayta hisoblanadi (backend `pullBackOpenPeriods`).
+      setQollandi(r.isActive
+        ? (j?.qaytdi?.amount ? `To'xtatildi. Joriy oyga ${fmt(j.qaytdi.amount)} so'm qarz qaytdi` : "To'xtatildi")
+        : (j?.applied?.amount ? `Yoqildi. Joriy oyga ${fmt(j.applied.amount)} so'm chegirma qo'shildi` : "Yoqildi"));
       await mutate();
       onDone();
     } catch (e) { setErr((e as Error).message); }

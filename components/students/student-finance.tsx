@@ -35,10 +35,13 @@ import { TabGlide, TabPanel, tabCls } from "@/components/ui/tab-glide";
 type Pay = { id: string; amount: number; date: string; enteredAt?: string | null; method?: string | null; note?: string | null; groupId?: string | null; ledgerGroupName?: string | null };
 type Charge = { id: string; amount?: number | null; discountAmount?: number | null; discountLabel?: string | null; note?: string | null; groupId?: string | null };
 
+/** Qo'lda berilgan bir martalik chegirmami (tizim kreditlari va qaytarishlar emas) — faqat u bekor qilinadi. */
+const birMartalikmi = (c: Charge) => (c.amount ?? 0) > 0 && !/\[(qoida|davr|yakun|qaytdi):/.test(c.note ?? "");
+
 const CARD = "glass-panel border border-white/60 dark:border-white/10 rounded-2xl";
 export function StudentFinance({
   balance, nextDue, payments, covered, discounts, groupName, paymentGroup,
-  actions, discountActions, breakdown, chart, materials, paymentActions, onPay,
+  actions, discountActions, onCancelDiscount, breakdown, chart, materials, paymentActions, onPay,
 }: {
   balance: number;
   /** Eng yaqin hisob sanasi (guruhlar orasidan), bo'lmasa `null`. */
@@ -54,6 +57,8 @@ export function StudentFinance({
   actions: React.ReactNode;
   /** Chegirma berish tugmalari — "Chegirmalar" bo'limida ko'rinadi. Huquq bo'lmasa `null`. */
   discountActions?: React.ReactNode;
+  /** Bir martalik chegirmani bekor qilish — summa shu oyga qarz bo'lib qaytadi. Huquq bo'lmasa yo'q. */
+  onCancelDiscount?: (c: Charge) => Promise<void>;
   /** Balans tarkibi: guruhlar bo'yicha + qator-qator (sahifadan tayyor). */
   breakdown: React.ReactNode;
   chart: React.ReactNode;
@@ -63,6 +68,10 @@ export function StudentFinance({
   onPay: () => void;
 }) {
   const [bolim, setBolim] = useState<"tolovlar" | "tarkib" | "chegirmalar" | "dinamika">("tolovlar");
+  /** "Bekor qilish" ikki bosqichli: birinchi bosishda tasdiq so'raladi. */
+  const [bekorId, setBekorId] = useState<string | null>(null);
+  const [bekorBand, setBekorBand] = useState(false);
+  const [bekorXato, setBekorXato] = useState("");
 
   const qarz = balance < 0;
   const ortiqcha = balance > 0;
@@ -134,15 +143,48 @@ export function StudentFinance({
             </p>
           </div>
         ))}
-        {discounts.map((c) => (
-          <div key={`b-${c.id}`} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{c.discountLabel || c.note || "Bir martalik chegirma"}</p>
-              <p className="truncate text-[12px] text-neutral-500 dark:text-neutral-400">{groupName(c.groupId)} · bir martalik</p>
+        {discounts.map((c) => {
+          // Chegirma kamaygan/bekor bo'lganda shu oyga qaytgan qarz — chegirma emas.
+          const qaytgan = (c.amount ?? 0) < 0;
+          return (
+            <div key={`b-${c.id}`} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">
+                  {qaytgan ? "Chegirma qaytarildi" : c.discountLabel || c.note || "Bir martalik chegirma"}
+                </p>
+                <p className="truncate text-[12px] text-neutral-500 dark:text-neutral-400">
+                  {groupName(c.groupId)} · {qaytgan ? "shu oyga qarz bo'lib qaytdi" : birMartalikmi(c) ? "bir martalik" : "qoidadan"}
+                </p>
+              </div>
+              {onCancelDiscount && birMartalikmi(c) && (
+                bekorId === c.id ? (
+                  <span className="flex shrink-0 items-center gap-2 text-[11.5px] font-semibold">
+                    <button type="button" disabled={bekorBand}
+                      onClick={async () => {
+                        setBekorBand(true); setBekorXato("");
+                        try { await onCancelDiscount(c); setBekorId(null); }
+                        catch (e) { setBekorXato((e as Error).message); }
+                        finally { setBekorBand(false); }
+                      }}
+                      className="text-red-600 hover:underline dark:text-red-400">{bekorBand ? "…" : "Ha, bekor qilish"}</button>
+                    <button type="button" onClick={() => { setBekorId(null); setBekorXato(""); }} className="text-neutral-400 hover:text-neutral-600">Yo&apos;q</button>
+                  </span>
+                ) : (
+                  <button type="button" onClick={() => setBekorId(c.id)}
+                    title="Summa shu oyga qarz bo'lib qaytadi"
+                    className="shrink-0 text-[11.5px] font-semibold text-neutral-500 hover:text-red-600 dark:hover:text-red-400">
+                    Bekor qilish
+                  </button>
+                )
+              )}
+              <p className={cn("shrink-0 text-[13px] font-bold tabular-nums",
+                qaytgan ? "text-red-600 dark:text-red-400" : "text-pink-600 dark:text-pink-400")}>
+                {qaytgan ? "+" : "−"}{formatCurrency(Math.abs(c.amount ?? 0))}
+              </p>
             </div>
-            <p className="shrink-0 text-[13px] font-bold tabular-nums text-pink-600 dark:text-pink-400">−{formatCurrency(Math.abs(c.amount ?? 0))}</p>
-          </div>
-        ))}
+          );
+        })}
+        {bekorXato && <p className="pt-2 text-[12px] text-red-600 dark:text-red-400">{bekorXato}</p>}
       </div>
     )
   );

@@ -948,7 +948,8 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
     (p.groupId ? groupNameById.get(p.groupId) : null) || p.ledgerGroupName || null;
 
   const recentDiscounts: any[] = (student.charges ?? [])
-    .filter((c: any) => c.reason === "DISCOUNT")
+    // Bekor qilingani ko'rinmasin — u endi chegirma emas.
+    .filter((c: any) => c.reason === "DISCOUNT" && !c.voidedAt)
     .slice(0, 5);
 
   // CHEGIRMA QOPLAGAN QARZ — "nega bu o'quvchi qarzdor emas?"
@@ -1910,6 +1911,12 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
               // (ilgari tepada, "To'lov" yonida ham bor edi — bir narsa ikki joyda).
               // Bir martalik chegirma MAVJUD qarzni kamaytiradi; sozlamalardagi
               // qoida esa faqat kelajakka ta'sir qiladi.
+              onCancelDiscount={hasPerm(me?.permissions, "discounts.manage") ? async (c) => {
+                const res = await fetch(`/api/discounts/one-time/${c.id}/cancel`, { method: "POST" });
+                const j = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(j?.error ?? "Bekor qilib bo'lmadi");
+                await mutate(`/api/students/${student.id}`);
+              } : undefined}
               discountActions={hasPerm(me?.permissions, "discounts.manage") ? (<>
                   <OneTimeDiscount
                     studentId={student.id}
