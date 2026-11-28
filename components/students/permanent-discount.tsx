@@ -72,13 +72,15 @@ export function PermanentDiscount({ studentId, studentName, groups = [], onDone 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const [qollandi, setQollandi] = useState<string | null>(null);
+  /** "Summani o'zgartirish" ochiq turgan qoida va kiritilayotgan yangi summa. */
+  const [tahrir, setTahrir] = useState<{ id: string; value: string } | null>(null);
 
   const n = Number(value) || 0;
   const valid = n > 0 && (type !== "FOIZ" || n <= 100);
   const groupNames = new Map(groups.map((g) => [g.groupId, g.name]));
 
   function close() {
-    setOpen(false); setErr(""); setQollandi(null); setKind("IJTIMOIY"); setType("FOIZ"); setValue("100");
+    setOpen(false); setErr(""); setQollandi(null); setTahrir(null); setKind("IJTIMOIY"); setType("FOIZ"); setValue("100");
     setGroupId(""); setEndsAt(""); setMaoshgaTasir(true); setNote("");
   }
 
@@ -112,6 +114,37 @@ export function PermanentDiscount({ studentId, studentName, groups = [], onDone 
       setValue(kind === "IJTIMOIY" ? "100" : ""); setNote(""); setEndsAt(""); setGroupId("");
     } catch (e) { setErr((e as Error).message); }
     finally { setSaving(false); }
+  }
+
+  /**
+   * SUMMANI O'ZGARTIRISH — eski chegirma kecha bilan yopiladi (tarixda
+   * qoladi), yangisi bugundan. Oshsa joriy oyga farqi darhol qo'llanadi,
+   * kamaysa joriy oy eski summada qoladi (`changeValue`, backend).
+   */
+  async function changeValue(r: Rule) {
+    const v = Number(tahrir?.value) || 0;
+    if (v <= 0 || (r.type === "FOIZ" && v > 100)) { setErr("Summani to'g'ri kiriting"); return; }
+    setBusyId(r.id); setErr("");
+    try {
+      const res = await fetch(`/api/discounts/${r.id}/change-value`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ value: v }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j?.error ?? "Saqlab bo'lmadi");
+      const a = j?.applied;
+      setQollandi(a?.periods
+        ? `Summa o'zgardi. Joriy oyga farqi qo'llandi: ${fmt(a.amount)} so'm`
+        : j?.mode === "TUZATILDI"
+          ? "Summa tuzatildi"
+          : v < r.value
+            ? "Summa o'zgardi. Joriy oy eski summada qoladi, yangisi keyingi oydan"
+            : "Summa o'zgardi — keyingi hisoblardan qo'llanadi");
+      setTahrir(null);
+      await mutate();
+      onDone();
+    } catch (e) { setErr((e as Error).message); }
+    finally { setBusyId(null); }
   }
 
   async function toggle(r: Rule) {
@@ -168,10 +201,34 @@ export function PermanentDiscount({ studentId, studentName, groups = [], onDone 
                       {r.isActive && !r.liveNow ? " · muddatdan tashqarida" : ""}
                     </p>
                   </div>
-                  <button type="button" onClick={() => toggle(r)} disabled={busyId === r.id}
-                    className="text-[11px] font-semibold text-neutral-500 hover:text-red-600 dark:hover:text-red-400 shrink-0">
-                    {busyId === r.id ? "…" : r.isActive ? "To'xtatish" : "Yoqish"}
-                  </button>
+                  {tahrir?.id === r.id ? (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input autoFocus inputMode="numeric" value={tahrir.value} aria-label="Yangi summa"
+                        onChange={(e) => setTahrir({ id: r.id, value: e.target.value.replace(/[^\d]/g, "") })}
+                        onKeyDown={(e) => { if (e.key === "Enter") changeValue(r); if (e.key === "Escape") setTahrir(null); }}
+                        className="w-24 h-7 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 text-[12px] outline-none focus:border-indigo-400" />
+                      <button type="button" onClick={() => changeValue(r)} disabled={busyId === r.id}
+                        className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">
+                        {busyId === r.id ? "…" : "Saqlash"}
+                      </button>
+                      <button type="button" onClick={() => setTahrir(null)}
+                        className="text-[11px] font-semibold text-neutral-400 hover:text-neutral-600">Bekor</button>
+                    </div>
+                  ) : (
+                    <>
+                      {r.isActive && r.liveNow && (
+                        <button type="button" onClick={() => { setErr(""); setTahrir({ id: r.id, value: String(r.value) }); }}
+                          disabled={busyId === r.id}
+                          className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0">
+                          Summani o&apos;zgartirish
+                        </button>
+                      )}
+                      <button type="button" onClick={() => toggle(r)} disabled={busyId === r.id}
+                        className="text-[11px] font-semibold text-neutral-500 hover:text-red-600 dark:hover:text-red-400 shrink-0">
+                        {busyId === r.id ? "…" : r.isActive ? "To'xtatish" : "Yoqish"}
+                      </button>
+                    </>
+                  )}
                 </div>
               ))}
             </div>
