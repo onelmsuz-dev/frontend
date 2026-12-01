@@ -20,6 +20,7 @@ import { ActivitySection } from "@/components/settings/activity-section";
 import { TrashSection } from "@/components/settings/trash-section";
 import { AppearanceSection } from "@/components/settings/appearance-section";
 import { TargetPageSection } from "@/components/settings/target-page-section";
+import { TelegramNotifySection } from "@/components/settings/telegram-notify-section";
 import { SETTINGS_GROUPS as groups, visibleSettingsSections } from "@/components/settings/settings-sections";
 import { useOnboardingCtx } from "@/lib/contexts/onboarding-context";
 import type { Branch, Room } from "@/types";
@@ -790,6 +791,7 @@ function SettingsContent() {
           {/* ── Bildirishnomalar ── */}
           {activeSection === "bildirishnoma" && (
             <div className="space-y-4">
+              <TelegramNotifySection canEdit={hasPerm(me?.permissions, "settings.view")} />
 
               {/* SMS holati — haqiqiy ma'lumot */}
               <Card className="border border-white/60 dark:border-white/10 shadow-none">

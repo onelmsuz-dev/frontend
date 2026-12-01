@@ -211,6 +211,11 @@ export function TeacherSalariesSection({
                               {`to'lov tushgach ${formatCurrency(s.expectedSalary ?? 0)} gacha`}
                             </span>
                           )}
+                          {(s.bonusAmount ?? 0) > 0 && (
+                            <span className="block text-[10.5px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                              {`shundan bonus ${formatCurrency(s.bonusAmount ?? 0)}`}
+                            </span>
+                          )}
                         </TableCell>
                         {avansBor && (
                           <>

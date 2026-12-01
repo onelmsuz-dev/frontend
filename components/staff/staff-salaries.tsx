@@ -15,6 +15,7 @@ import { formatCurrency } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { TolandiOyna } from "@/components/salary-advance/tolandi-oyna";
 import { sanaQisqa, type AvansBandi } from "@/lib/salary-advance";
+import { TiersEditor, tierRows, tiersFromRows, type SalaryTier, type TierRow } from "@/components/salary/tiers-editor";
 
 /**
  * XODIM OYLIGI.
@@ -48,13 +49,16 @@ type Qator = {
   phone: string;
   roleName: string;
   branches: string[];
-  sozlama: { base: number; percent: number | null; perStudent: number | null; profitPercent: number | null };
+  sozlama: { base: number; percent: number | null; perStudent: number | null; profitPercent: number | null;
+             tiers?: SalaryTier[] };
   sozlanmagan: boolean;
   /** Shu oy berilgan oylik avansi (oylik hali hisoblanmagan bo'lsa ham). */
   advanceTotal?: number;
   salary: {
     id: string; total: number; status: "PENDING" | "PAID"; paidAt: string | null;
     base: number; percentAmount: number; perStudentAmount: number; profitAmount: number;
+    /** KPI — o'quvchilar soniga bog'langan bonus (2026-12-01). */
+    kpiAmount?: number;
     bonus: number; deduction: number; note: string | null;
     breakdown: Kesim[];
     // Oylik avansi (to'langan qatorda — to'lash paytidagi nusxa).
@@ -157,7 +161,8 @@ export function StaffSalaries() {
    * ko'rinmasdi. Kalit o'chiq bo'lsa qiymat YUBORILMAYDI (0/null),
    * maydonda nima yozilgan bo'lsa ham.
    */
-  const [yoqilgan, setYoqilgan] = useState({ base: false, percent: false, perStudent: false, profit: false });
+  const [yoqilgan, setYoqilgan] = useState({ base: false, percent: false, perStudent: false, profit: false, kpi: false });
+  const [kpiQatorlar, setKpiQatorlar] = useState<TierRow[]>([]);
 
   function sozlashniOch(q: Qator) {
     setStavka({
@@ -171,7 +176,9 @@ export function StaffSalaries() {
       percent:    (q.sozlama.percent ?? 0) > 0,
       perStudent: (q.sozlama.perStudent ?? 0) > 0,
       profit:     (q.sozlama.profitPercent ?? 0) > 0,
+      kpi:        (q.sozlama.tiers?.length ?? 0) > 0,
     });
+    setKpiQatorlar(tierRows(q.sozlama.tiers));
     setXato(""); setSozlash(q);
   }
 
@@ -197,6 +204,9 @@ export function StaffSalaries() {
     if (foiz != null && (isNaN(foiz) || foiz > 100)) {
       setXato("Foiz 0 va 100 orasida bo'lsin"); return;
     }
+    const kpi = yoqilgan.kpi ? tiersFromRows(kpiQatorlar) : { tiers: null };
+    if (kpi.error) { setXato(kpi.error); return; }
+    if (yoqilgan.kpi && !kpi.tiers) { setXato("KPI oralig'ini kiriting yoki kalitni o'chiring"); return; }
     setIshlamoqda(true); setXato("");
     try {
       const res = await fetch(`/api/staff-salaries/config/${sozlash.userId}`, {
@@ -206,6 +216,7 @@ export function StaffSalaries() {
           salaryPercent:    foiz,
           salaryPerStudent: perStudent,
           salaryProfitPercent: foydaFoiz,
+          salaryTiers: kpi.tiers,
         }),
       });
       const d = await res.json();
@@ -447,6 +458,7 @@ export function StaffSalaries() {
                         {s.percentAmount > 0 && <Satr nom="Tushumdan foiz" qiymat={s.percentAmount} />}
                         {s.perStudentAmount > 0 && <Satr nom="O'quvchi ulushi" qiymat={s.perStudentAmount} />}
                         {s.profitAmount > 0 && <Satr nom="Sof foydadan ulush" qiymat={s.profitAmount} />}
+                        {(s.kpiAmount ?? 0) > 0 && <Satr nom="KPI (o'quvchilar soni)" qiymat={s.kpiAmount ?? 0} />}
                         {s.bonus > 0 && <Satr nom="Bonus" qiymat={s.bonus} />}
                         {s.deduction > 0 && <Satr nom="Ushlab qolish" qiymat={-s.deduction} />}
                         <div className="border-t border-neutral-200 dark:border-white/10 pt-1.5">
@@ -583,6 +595,18 @@ export function StaffSalaries() {
           </div>
         </StavkaQismi>
 
+        <StavkaQismi
+          yoqiq={yoqilgan.kpi}
+          onKalit={(v) => {
+            setYoqilgan((p) => ({ ...p, kpi: v })); setXato("");
+            if (v && kpiQatorlar.length === 0) setKpiQatorlar([{ from: "", to: "", amount: "" }]);
+          }}
+          nom="KPI — o'quvchilar soniga qarab"
+          izoh="Faol o'quvchilar soni qaysi oraliqqa tushsa, o'sha oraliqdagi har bir o'quvchi uchun summa qo'shiladi"
+        >
+          <TiersEditor rows={kpiQatorlar} onChange={(r) => { setKpiQatorlar(r); setXato(""); }} />
+        </StavkaQismi>
+
         {/* NIMA YOQILGANI — bir qatorda. Uchtasi ham o'chiq bo'lsa
             bu "maoshsiz" degani; uni yashirmaymiz, aytamiz. */}
         <p className={cn(
@@ -598,6 +622,7 @@ export function StaffSalaries() {
                   yoqilgan.percent && "tushumdan foiz",
                   yoqilgan.perStudent && "o\u2019quvchi ulushi",
                   yoqilgan.profit && "sof foydadan ulush",
+                  yoqilgan.kpi && "KPI",
                 ].filter(Boolean).join(" + ")}</b>
                 {Object.values(yoqilgan).filter(Boolean).length > 1 && " — qismlar qo\u2019shiladi"}
               </>
@@ -733,6 +758,7 @@ function TarkibChizigi({ s }: { s: NonNullable<Qator["salary"]> }) {
     { nom: "Foiz",    qiymat: s.percentAmount,    rang: "bg-amber-500" },
     { nom: "O'quvchi", qiymat: s.perStudentAmount, rang: "bg-violet-500" },
     { nom: "Foyda",    qiymat: s.profitAmount,     rang: "bg-teal-500" },
+    { nom: "KPI",      qiymat: s.kpiAmount ?? 0,   rang: "bg-sky-500" },
     { nom: "Bonus",   qiymat: s.bonus,            rang: "bg-emerald-500" },
   ].filter((q) => q.qiymat > 0);
   const yigindi = qismlar.reduce((t, q) => t + q.qiymat, 0);

@@ -25,6 +25,7 @@ import { SALARY_TYPES, SALARY_CFG, salaryDisplay, type SalaryType } from "@/lib/
 import { todayStr } from "@/lib/form-constants";
 import { formatCurrency } from "@/lib/money";
 import { TabGlide, segCls } from "@/components/ui/tab-glide";
+import { TiersEditor, tierRows, tiersFromRows, type TierRow } from "@/components/salary/tiers-editor";
 
 function fmt(v: number) {
   return formatCurrency(v);
@@ -44,6 +45,8 @@ const EMPTY = {
   // Qaysi filiallarda dars beradi, birinchisi ASOSIY (oylik shu filialda
   // hisoblanadi). O'qituvchining LOGIN qamrovi ham shundan.
   branchIds: [] as string[],
+  // O'quvchilar soniga bog'langan bonus oraliqlari — asosiy oylikka qo'shiladi.
+  bonusTiers: [] as TierRow[],
 };
 
 export default function TeachersPage() {
@@ -97,6 +100,7 @@ export default function TeachersPage() {
       salaryType: t.salaryType ?? "FIXED",
       acceptsPayments: t.acceptsPayments ?? false,
       branchIds: t.branchIds ?? (t.branchId ? [t.branchId] : []),
+      bonusTiers: tierRows(t.bonusTiers),
     });
     setSubInput(""); setError(""); setPhoneErr(""); setShowModal(true);
   }
@@ -115,6 +119,8 @@ export default function TeachersPage() {
       if (!form.password.trim()) { setError("Parol majburiy"); return; }
     }
     if (!form.salary || parseFloat(form.salary) < 0) { setError("Maosh summasini kiriting"); return; }
+    const bonus = tiersFromRows(form.bonusTiers);
+    if (bonus.error) { setError(bonus.error); return; }
     setSaving(true); setError(""); setPhoneErr("");
     try {
       const body: Record<string, unknown> = {
@@ -123,6 +129,7 @@ export default function TeachersPage() {
         salaryType: form.salaryType,
         gender: form.gender,
         acceptsPayments: form.acceptsPayments,
+        bonusTiers: bonus.tiers,
       };
       if (form.name.trim())  body.name  = form.name;
       if (form.phone.trim()) body.phone = form.phone;
@@ -261,6 +268,11 @@ export default function TeachersPage() {
             />
           </FormField>
         </div>
+
+        <FormField label="O'quvchilar soniga qarab bonus"
+          hint="Asosiy maoshga qo'shiladi. Misol: 21 dan 30 gacha — har bir o'quvchiga 100 000 so'm. Kerak bo'lmasa bo'sh qoldiring">
+          <TiersEditor rows={form.bonusTiers} onChange={rows => setForm(p => ({...p, bonusTiers: rows}))} />
+        </FormField>
 
         {/* Xodimlar formasidagi (staff-section.tsx) bilan bir xil tanlov. */}
         {kopFilial && (

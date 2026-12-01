@@ -3,7 +3,7 @@
 import { ReactNode, useState, useRef, useEffect, useMemo } from "react";
 import {
   Bell, Search, Plus, DollarSign, UserPlus, Users, UserCog, HandCoins,
-  Check, BookOpen, X,
+  Check, BookOpen, X, ClipboardCheck,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -38,6 +38,8 @@ const TYPE_ICON: Record<string, { icon: typeof DollarSign; cls: string }> = {
   staff:   { icon: UserCog,    cls: "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400" },
   // Oylik avansi kuni (9:00 dan keyin, oylik huquqi borlarga).
   "salary-advance": { icon: HandCoins, cls: "bg-indigo-100 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400" },
+  // Dars tugab 30 daqiqa o'tsa ham davomat belgilanmagan (2026-12-01).
+  "attendance-missing": { icon: ClipboardCheck, cls: "bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400" },
 };
 
 function NotifIcon({ type }: { type: string }) {

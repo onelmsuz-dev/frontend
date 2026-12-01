@@ -59,6 +59,8 @@ export interface OylikQatori {
   /** Shu oy uchun yozilgan qarz (maosh asosi) va shundan kutilayotgan oylik. */
   chargedTotal?: number;
   expectedSalary?: number;
+  /** O'quvchilar soniga bog'langan bonus — `calculatedSalary` ICHIDA. */
+  bonusAmount?: number;
   advanceTotal?: number;
   salaryRemainder?: number;
   overAdvance?: number;
