@@ -9,6 +9,7 @@ import { Pagination, usePagination } from "@/components/ui/pagination";
 import { AcceptPaymentModal } from "@/components/finance/accept-payment-modal";
 import { useStudents } from "@/lib/hooks/useStudents";
 import { formatCurrency } from "@/lib/money";
+import { UZ_MONTHS } from "@/lib/date-uz";
 import { cn } from "@/lib/utils";
 import {
   Empty, FIELD_CLS, GhostBtn, MiniStat, Panel, PanelHead, Skeleton, Th, fetcher, royxat, type Qarzdor,
@@ -25,6 +26,12 @@ export function useDebtors() {
   return { debtors, total, isLoading };
 }
 
+/** Qarzdorlarning to'lanmagan qarzi oylar bo'yicha (profil bilan bir xil FIFO hisobi). */
+interface OylikQarz { months: string[]; students: Record<string, Record<string, number>> }
+
+/** "2026-11" → "Noyabr 2026". */
+const oyYorligi = (m: string) => `${UZ_MONTHS[Number(m.slice(5, 7)) - 1] ?? m} ${m.slice(0, 4)}`;
+
 export function useDues() {
   return useSWR<{ month: string; pending: number; amount: number }>("/api/student-groups/dues-status", fetcher);
 }
@@ -33,20 +40,37 @@ export function useDues() {
 export function DebtorsSection() {
   const { debtors, total, isLoading } = useDebtors();
   const { data: dues, mutate: mutateDues } = useDues();
+  const { data: oylik, mutate: mutateOylik } = useSWR<OylikQarz>("/api/students/debts-by-month", fetcher);
   const [q, setQ] = useState("");
+  const [oy, setOy] = useState("");
   const [payFor, setPayFor] = useState<Qarzdor | null>(null);
   const [charging, setCharging] = useState(false);
   const [chargeMsg, setChargeMsg] = useState("");
 
+  const oylar = Array.isArray(oylik?.months) ? oylik.months : [];
+  // Tanlangan oy ro'yxatda bo'lmasa (masalan to'lovdan keyin yopildi) — barcha qarzlar.
+  const tanlanganOy = oylar.includes(oy) ? oy : "";
+  /** Qator uchun ko'rsatiladigan qarz: oy tanlangan bo'lsa — aynan o'sha oyniki. */
+  const qarzi = (d: Qarzdor) =>
+    tanlanganOy ? oylik?.students?.[d.id]?.[tanlanganOy] ?? 0 : Math.abs(d.balance);
+
+  const filtered = useMemo(() => {
+    if (!tanlanganOy) return debtors;
+    return debtors
+      .filter((d) => (oylik?.students?.[d.id]?.[tanlanganOy] ?? 0) > 0)
+      .sort((a, b) => (oylik!.students[b.id][tanlanganOy]) - (oylik!.students[a.id][tanlanganOy]));
+  }, [debtors, oylik, tanlanganOy]);
+
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return debtors;
-    return debtors.filter((d) =>
+    if (!s) return filtered;
+    return filtered.filter((d) =>
       d.name?.toLowerCase().includes(s) || d.phone?.includes(s) ||
       d.groups?.[0]?.group?.name?.toLowerCase().includes(s));
-  }, [debtors, q]);
-  const pg = usePagination(list, q);
-  const eng = debtors[0];
+  }, [filtered, q]);
+  const pg = usePagination(list, q + "|" + tanlanganOy);
+  const eng = filtered[0];
+  const jami = tanlanganOy ? filtered.reduce((sum, d) => sum + qarzi(d), 0) : total;
 
   async function charge() {
     setCharging(true); setChargeMsg("");
@@ -63,6 +87,7 @@ export function DebtorsSection() {
       );
       mutate((k: string) => typeof k === "string" && k.startsWith("/api/students"), undefined, { revalidate: true });
       mutateDues();
+      mutateOylik();
     } catch { setChargeMsg("Serverga ulanib bo'lmadi"); }
     finally { setCharging(false); }
   }
@@ -70,9 +95,11 @@ export function DebtorsSection() {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
-        <MiniStat label="Qarzdorlar" value={debtors.length} tone={debtors.length ? "red" : "green"} />
-        <MiniStat label="Jami qarz" value={formatCurrency(total)} tone="red" />
-        <MiniStat label="Eng katta qarz" value={eng ? formatCurrency(Math.abs(eng.balance)) : "—"} hint={eng?.name} />
+        <MiniStat label={tanlanganOy ? `${oyYorligi(tanlanganOy)} qarzdorlari` : "Qarzdorlar"}
+          value={filtered.length} tone={filtered.length ? "red" : "green"} />
+        <MiniStat label={tanlanganOy ? `${oyYorligi(tanlanganOy)} uchun qarz` : "Jami qarz"}
+          value={formatCurrency(jami)} tone="red" />
+        <MiniStat label="Eng katta qarz" value={eng ? formatCurrency(qarzi(eng)) : "—"} hint={eng?.name} />
       </div>
 
       {dues && dues.pending > 0 && (
@@ -96,6 +123,11 @@ export function DebtorsSection() {
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ism, telefon, guruh..."
               className={cn(FIELD_CLS, "pl-8 w-52")} />
           </div>
+          <select value={tanlanganOy} onChange={(e) => setOy(e.target.value)}
+            aria-label="Qaysi oy qarzi" className={cn(FIELD_CLS, "w-44")}>
+            <option value="">Barcha qarzlar</option>
+            {oylar.map((m) => <option key={m} value={m}>{oyYorligi(m)} qarzi</option>)}
+          </select>
           <GhostBtn onClick={charge} disabled={charging}>
             <RefreshCw className={cn("w-3.5 h-3.5", charging && "animate-spin")} />
             {charging ? "Hisoblanmoqda..." : "Oylik to'lovni hisoblash"}
@@ -110,7 +142,7 @@ export function DebtorsSection() {
                 <Th>O&apos;quvchi</Th>
                 <Th>Guruh</Th>
                 <Th>O&apos;qituvchi</Th>
-                <Th className="text-right">Qarz</Th>
+                <Th className="text-right">{tanlanganOy ? `${oyYorligi(tanlanganOy)} qarzi` : "Qarz"}</Th>
                 <Th />
               </TableRow>
             </TableHeader>
@@ -141,7 +173,10 @@ export function DebtorsSection() {
                         <TableCell className="text-[13px] text-neutral-700 dark:text-neutral-300">{sg?.group?.name ?? "—"}</TableCell>
                         <TableCell className="text-[13px] text-neutral-500 dark:text-neutral-400">{sg?.group?.teacher?.user?.name ?? "—"}</TableCell>
                         <TableCell className="text-right text-[13px] font-bold text-red-600 dark:text-red-400 tabular-nums">
-                          {formatCurrency(Math.abs(s.balance))}
+                          {formatCurrency(qarzi(s))}
+                          {tanlanganOy && qarzi(s) < Math.abs(s.balance) && (
+                            <p className="text-[11px] font-normal text-neutral-400">jami {formatCurrency(Math.abs(s.balance))}</p>
+                          )}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center justify-end gap-1">
@@ -165,7 +200,8 @@ export function DebtorsSection() {
         {!isLoading && list.length === 0 && (
           <Empty>
             <CheckCircle className="w-8 h-8 text-green-400 opacity-60" />
-            {q ? "Qidiruvga mos qarzdor yo'q" : "Hech kim qarzdor emas"}
+            {q ? "Qidiruvga mos qarzdor yo'q"
+              : tanlanganOy ? `${oyYorligi(tanlanganOy)} uchun qarzdor yo'q` : "Hech kim qarzdor emas"}
           </Empty>
         )}
       </Panel>
