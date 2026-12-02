@@ -21,6 +21,7 @@ import { attendanceFrom, kunUz } from "@/lib/attendance-from";
 const UZ_MONTHS = ["Yanvar","Fevral","Mart","Aprel","May","Iyun","Iyul","Avgust","Sentabr","Oktabr","Noyabr","Dekabr"];
 const UZ_DAYS   = ["Yakshanba","Dushanba","Seshanba","Chorshanba","Payshanba","Juma","Shanba"];
 const WEEKDAY_SHORT_UZ = ["Yak","Dush","Sesh","Chor","Pay","Jum","Shan"];
+const UZ_MONTHS_SHORT_LOCAL = ["yan","fev","mar","apr","may","iyun","iyul","avg","sen","okt","noy","dek"];
 // getDay() (0=Yak..6=Sha) → guruh scheduleDays value
 const DOW_TO_VALUE = ["YAKSHANBA","DUSHANBA","SESHANBA","CHORSHANBA","PAYSHANBA","JUMA","SHANBA"];
 /** Bo'sh ro'yxat uchun O'ZGARMAS havola — har chizishda yangi `[]`
@@ -158,11 +159,32 @@ export default function AttendancePage() {
    * kunda dars bo'lgan, lekin davomat yozilmagan guruh-kunlar. Bosilsa
    * aynan o'sha kun va guruh ochiladi.
    */
+  // GURUHLAR BO'YICHA (Doniyorjon, 2026-12-02): guruh ko'p bo'lsa kunma-kun
+  // ro'yxat juda uzun bo'lardi. Endi har guruh bitta qator, ichida kunlar;
+  // davr (7/14/30 kun) va o'qituvchi bo'yicha tanlanadi.
+  const [davr, setDavr] = useState<7 | 14 | 30>(7);
+  const [ustozFiltr, setUstozFiltr] = useState("");
   const { data: belgilanmaganXom, mutate: mutateBelgilanmagan } = useSWR<Belgilanmagan[]>(
-    "/api/attendance/unmarked?days=7",
+    `/api/attendance/unmarked?days=${davr}`,
     (u: string) => fetch(u).then((r) => (r.ok ? r.json() : [])));
   const belgilanmagan = Array.isArray(belgilanmaganXom) ? belgilanmaganXom : [];
   const [royxatOchiq, setRoyxatOchiq] = useState(false);
+  const ustozlar = useMemo(
+    () => [...new Set(belgilanmagan.map((b) => b.teacherName).filter(Boolean) as string[])].sort(),
+    [belgilanmagan]);
+  const guruhlab = useMemo(() => {
+    const m = new Map<string, { groupId: string; groupName: string; teacherName: string | null;
+                                startTime: string; kunlar: Belgilanmagan[] }>();
+    for (const b of belgilanmagan) {
+      if (ustozFiltr && b.teacherName !== ustozFiltr) continue;
+      const g = m.get(b.groupId) ?? { groupId: b.groupId, groupName: b.groupName,
+        teacherName: b.teacherName, startTime: b.startTime, kunlar: [] };
+      g.kunlar.push(b);
+      m.set(b.groupId, g);
+    }
+    // Eng ko'p qoldirgan guruh tepada.
+    return [...m.values()].sort((a, b) => b.kunlar.length - a.kunlar.length || a.groupName.localeCompare(b.groupName));
+  }, [belgilanmagan, ustozFiltr]);
   function ochish(b: Belgilanmagan) {
     const [y, m, d] = b.date.split("-").map(Number);
     setTab("hamma");
@@ -314,37 +336,74 @@ export default function AttendancePage() {
 
       <div className="p-5 space-y-5 pb-24">
 
-        {belgilanmagan.length > 0 && (
+        {(belgilanmagan.length > 0 || davr !== 7) && (
           <div className="rounded-xl border border-amber-200 dark:border-amber-900/40 bg-amber-50 dark:bg-amber-900/20">
             <button onClick={() => setRoyxatOchiq(o => !o)}
               className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left">
               <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
               <span className="flex-1 min-w-0 text-[12.5px] text-amber-800 dark:text-amber-300">
-                Oxirgi 7 kunda <b>{belgilanmagan.length}{" "}ta dars</b> davomati belgilanmagan
+                Oxirgi {davr}{" "}kunda{" "}
+                <b>{new Set(belgilanmagan.map(b => b.groupId)).size}{" "}ta guruhda</b>{" "}
+                {belgilanmagan.length}{" "}ta dars davomati belgilanmagan
               </span>
               <span className="text-[12px] font-semibold text-amber-800 dark:text-amber-300">
                 {royxatOchiq ? "Yopish" : "Ko'rish"}
               </span>
             </button>
             {royxatOchiq && (
-              <div className="border-t border-amber-200 dark:border-amber-900/40 max-h-72 overflow-y-auto divide-y divide-amber-100 dark:divide-amber-900/30">
-                {belgilanmagan.map(b => {
-                  const [y, m, d] = b.date.split("-").map(Number);
-                  const sana = new Date(y, m - 1, d);
-                  return (
-                    <button key={`${b.groupId}|${b.date}`} onClick={() => ochish(b)}
-                      className="w-full flex items-center gap-3 px-3.5 py-2 text-left hover:bg-amber-100/60 dark:hover:bg-amber-900/30 transition-colors">
-                      <span className="w-28 shrink-0 text-[12px] font-semibold text-neutral-700 dark:text-neutral-200">
-                        {d} {UZ_MONTHS[m - 1]}, {WEEKDAY_SHORT_UZ[sana.getDay()]}
-                      </span>
-                      <span className="flex-1 min-w-0 truncate text-[12.5px] text-neutral-800 dark:text-neutral-100">
-                        {b.groupName}
-                        <span className="text-neutral-400"> · {b.startTime}{b.teacherName ? ` · ${b.teacherName}` : ""}</span>
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
-                    </button>
-                  );
-                })}
+              <div className="border-t border-amber-200 dark:border-amber-900/40">
+                <div className="flex flex-wrap items-center gap-2 px-3.5 py-2">
+                  <div className="flex gap-1">
+                    {([7, 14, 30] as const).map(n => (
+                      <button key={n} type="button" onClick={() => setDavr(n)}
+                        className={cn("px-2.5 py-1 rounded-lg text-[11.5px] font-semibold border",
+                          davr === n ? "bg-amber-600 text-white border-amber-600"
+                                     : "border-amber-200 dark:border-amber-900/40 text-amber-800 dark:text-amber-300")}>
+                        {n}{" "}kun
+                      </button>
+                    ))}
+                  </div>
+                  {ustozlar.length > 1 && (
+                    <select value={ustozFiltr} onChange={e => setUstozFiltr(e.target.value)}
+                      aria-label="O'qituvchi"
+                      className="h-7 rounded-lg border border-amber-200 dark:border-amber-900/40 bg-white dark:bg-neutral-900 px-2 text-[11.5px]">
+                      <option value="">Barcha o&apos;qituvchilar</option>
+                      {ustozlar.map(u => <option key={u} value={u}>{u}</option>)}
+                    </select>
+                  )}
+                </div>
+                <div className="max-h-80 overflow-y-auto divide-y divide-amber-100 dark:divide-amber-900/30">
+                  {guruhlab.length === 0 && (
+                    <p className="px-3.5 py-3 text-[12px] text-amber-800/80 dark:text-amber-300/80">Bu davrda hammasi belgilangan</p>
+                  )}
+                  {guruhlab.map(g => (
+                    <div key={g.groupId} className="px-3.5 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 truncate text-[12.5px] font-semibold text-neutral-800 dark:text-neutral-100">
+                          {g.groupName}
+                          <span className="font-normal text-neutral-400">
+                            {" "}· {g.startTime}{g.teacherName ? ` · ${g.teacherName}` : ""}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                          {g.kunlar.length}{" "}kun
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {g.kunlar.map(b => {
+                          const [y, m, d] = b.date.split("-").map(Number);
+                          const sana = new Date(y, m - 1, d);
+                          return (
+                            <button key={b.date} type="button" onClick={() => ochish(b)}
+                              className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-white dark:bg-neutral-900 border border-amber-200 dark:border-amber-900/40 text-neutral-700 dark:text-neutral-200 hover:border-amber-400">
+                              {d}{" "}{UZ_MONTHS_SHORT_LOCAL[m - 1]}, {WEEKDAY_SHORT_UZ[sana.getDay()]}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>

@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react";
 import useSWR, { mutate } from "swr";
-import { Send, Monitor, Plus, X } from "lucide-react";
+import { Send, Monitor, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fetcher } from "@/lib/fetcher";
@@ -19,7 +19,12 @@ import {
  * chat ID sini aytadi, xodim uni shu yerga qo'shadi. Guruh chatiga ham
  * bo'ladi (botni guruhga qo'shib /id yoziladi).
  */
-type Org = { tgChatIds?: string[]; tgNotifyLeads?: boolean; tgNotifyAttendance?: boolean };
+type Org = { tgNotifyLeads?: boolean; tgNotifyAttendance?: boolean };
+/** Xodim va unga qaysi Telegram xabari borishi — `GET /api/notifications/telegram-recipients`. */
+type Oluvchi = {
+  id: string; name: string; role: string; roleName: string | null;
+  telegramChatId: string | null; lead: boolean; attendance: boolean; teacher: boolean;
+};
 
 const obunaYoq = () => () => {};
 
@@ -37,11 +42,12 @@ function Kalit({ on, onClick, disabled }: { on: boolean; onClick: () => void; di
 export function TelegramNotifySection({ canEdit }: { canEdit: boolean }) {
   const { data: org } = useSWR<Org>("/api/organization", fetcher);
   const { data: bot } = useSWR<{ username: string | null }>("/api/notifications/telegram-bot", fetcher);
-  const [yangiId, setYangiId] = useState("");
+  const { data: xodimlarXom, mutate: mutateXodimlar } =
+    useSWR<Oluvchi[]>("/api/notifications/telegram-recipients", fetcher);
+  const xodimlar = Array.isArray(xodimlarXom) ? xodimlarXom : [];
+  const [tahrir, setTahrir] = useState<Record<string, string>>({});
   const [saqlanmoqda, setSaqlanmoqda] = useState(false);
   const [xato, setXato] = useState("");
-
-  const ids = Array.isArray(org?.tgChatIds) ? org!.tgChatIds! : [];
 
   async function saqla(patch: Partial<Org>) {
     setSaqlanmoqda(true); setXato("");
@@ -58,11 +64,22 @@ export function TelegramNotifySection({ canEdit }: { canEdit: boolean }) {
     finally { setSaqlanmoqda(false); }
   }
 
-  async function qosh() {
-    const id = yangiId.trim();
-    if (!/^-?\d{4,20}$/.test(id)) { setXato("Chat ID faqat raqamlardan iborat bo'ladi"); return; }
-    if (ids.includes(id)) { setYangiId(""); return; }
-    if (await saqla({ tgChatIds: [...ids, id] })) setYangiId("");
+  /** Xodimning chat ID sini saqlash (bo'sh — o'chirish). */
+  async function xodimgaSaqla(userId: string) {
+    const id = (tahrir[userId] ?? "").trim();
+    if (id && !/^-?\d{4,20}$/.test(id)) { setXato("Chat ID faqat raqamlardan iborat bo'ladi"); return; }
+    setSaqlanmoqda(true); setXato("");
+    try {
+      const res = await fetch(`/api/notifications/telegram-recipients/${userId}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chatId: id || null }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setXato(d.error ?? "Saqlanmadi"); return; }
+      setTahrir((p) => { const n = { ...p }; delete n[userId]; return n; });
+      mutateXodimlar();
+    } catch { setXato("Serverga ulanib bo'lmadi"); }
+    finally { setSaqlanmoqda(false); }
   }
 
   // Brauzer — shu qurilmaning o'zida (server emas).
@@ -96,34 +113,46 @@ export function TelegramNotifySection({ canEdit }: { canEdit: boolean }) {
               : "OneRoom botini"}
             {" "}oching va <b>Start</b> bosing — bot sizga ID raqamingizni yozadi.
           </li>
-          <li>Shu raqamni pastga kiriting. Bir nechta xodim qo&apos;shish mumkin.</li>
+          <li>Shu raqamni pastda o&apos;sha xodimning qatoriga kiriting.</li>
         </ol>
+        <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
+          Kimga nima borishi xodimning huquqiga qarab: lidlarni ko&apos;ra oladiganlarga — yangi lid,
+          o&apos;qituvchiga — faqat o&apos;z guruhlarining davomati, davomatni ko&apos;ra oladigan xodimga — hamma guruhlar davomati.
+        </p>
 
-        <div className="space-y-2">
-          {ids.map((id) => (
-            <div key={id} className="flex items-center justify-between gap-2 rounded-lg glass-soft px-3 py-2">
-              <span className="text-[13px] font-mono text-neutral-800 dark:text-neutral-200">{id}</span>
-              {canEdit && (
-                <button type="button" aria-label="O'chirish" disabled={saqlanmoqda}
-                  onClick={() => saqla({ tgChatIds: ids.filter((x) => x !== id) })}
-                  className="w-7 h-7 flex items-center justify-center rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          ))}
-          {canEdit && (
-            <div className="flex gap-2">
-              <input value={yangiId} onChange={(e) => { setYangiId(e.target.value); setXato(""); }}
-                onKeyDown={(e) => { if (e.key === "Enter") void qosh(); }}
-                inputMode="numeric" placeholder="Chat ID, masalan 123456789"
-                className="flex-1 h-9 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 text-[13px] outline-none focus:border-indigo-400" />
-              <Button onClick={qosh} disabled={saqlanmoqda || !yangiId.trim()}
-                className="h-9 bg-indigo-600 hover:bg-indigo-700 text-white text-[13px]">
-                <Plus className="w-3.5 h-3.5 mr-1" />Qo&apos;shish
-              </Button>
-            </div>
-          )}
+        <div className="rounded-xl border border-white/60 dark:border-white/10 divide-y divide-neutral-100 dark:divide-white/5">
+          {xodimlar.map((u) => {
+            const qiymat = tahrir[u.id] ?? u.telegramChatId ?? "";
+            const ozgardi = tahrir[u.id] !== undefined && tahrir[u.id] !== (u.telegramChatId ?? "");
+            return (
+              <div key={u.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <div className="flex-1 min-w-[140px]">
+                  <p className="text-[13px] font-semibold text-neutral-800 dark:text-neutral-200">{u.name}</p>
+                  <p className="text-[11px] text-neutral-400">
+                    {u.teacher ? "O'qituvchi" : (u.roleName ?? u.role)}
+                    {" · "}
+                    {[u.lead && "lid", u.attendance && (u.teacher ? "o'z davomati" : "davomat")].filter(Boolean).join(" + ") || "hech narsa"}
+                  </p>
+                </div>
+                <input value={qiymat} disabled={!canEdit || !(u.lead || u.attendance)}
+                  onChange={(e) => { setTahrir((p) => ({ ...p, [u.id]: e.target.value.replace(/[^\d-]/g, "") })); setXato(""); }}
+                  onKeyDown={(e) => { if (e.key === "Enter") void xodimgaSaqla(u.id); }}
+                  inputMode="numeric" placeholder="Chat ID"
+                  className="w-36 h-8 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2.5 text-[12.5px] font-mono outline-none focus:border-indigo-400 disabled:opacity-50" />
+                {canEdit && ozgardi && (
+                  <Button onClick={() => xodimgaSaqla(u.id)} disabled={saqlanmoqda}
+                    className="h-8 px-3 bg-indigo-600 hover:bg-indigo-700 text-white text-[12px]">Saqlash</Button>
+                )}
+                {canEdit && !ozgardi && u.telegramChatId && (
+                  <button type="button" aria-label="O'chirish" disabled={saqlanmoqda}
+                    onClick={() => { setTahrir((p) => ({ ...p, [u.id]: "" })); }}
+                    className="w-7 h-7 flex items-center justify-center rounded-lg text-neutral-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <div className="space-y-2">

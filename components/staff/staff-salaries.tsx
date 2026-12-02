@@ -50,7 +50,7 @@ type Qator = {
   roleName: string;
   branches: string[];
   sozlama: { base: number; percent: number | null; perStudent: number | null; profitPercent: number | null;
-             tiers?: SalaryTier[] };
+             tiers?: SalaryTier[]; tiersBasis?: "FILIAL" | "LID" };
   sozlanmagan: boolean;
   /** Shu oy berilgan oylik avansi (oylik hali hisoblanmagan bo'lsa ham). */
   advanceTotal?: number;
@@ -163,6 +163,8 @@ export function StaffSalaries() {
    */
   const [yoqilgan, setYoqilgan] = useState({ base: false, percent: false, perStudent: false, profit: false, kpi: false });
   const [kpiQatorlar, setKpiQatorlar] = useState<TierRow[]>([]);
+  /** KPI nimaga qarab: filial o'quvchilari yoki xodimning o'zi aylantirgan lidlar. */
+  const [kpiAsos, setKpiAsos] = useState<"FILIAL" | "LID">("FILIAL");
 
   function sozlashniOch(q: Qator) {
     setStavka({
@@ -179,6 +181,7 @@ export function StaffSalaries() {
       kpi:        (q.sozlama.tiers?.length ?? 0) > 0,
     });
     setKpiQatorlar(tierRows(q.sozlama.tiers));
+    setKpiAsos(q.sozlama.tiersBasis === "LID" ? "LID" : "FILIAL");
     setXato(""); setSozlash(q);
   }
 
@@ -217,6 +220,7 @@ export function StaffSalaries() {
           salaryPerStudent: perStudent,
           salaryProfitPercent: foydaFoiz,
           salaryTiers: kpi.tiers,
+          salaryTiersBasis: kpiAsos,
         }),
       });
       const d = await res.json();
@@ -602,8 +606,22 @@ export function StaffSalaries() {
             if (v && kpiQatorlar.length === 0) setKpiQatorlar([{ from: "", to: "", amount: "" }]);
           }}
           nom="KPI — o'quvchilar soniga qarab"
-          izoh="Faol o'quvchilar soni qaysi oraliqqa tushsa, o'sha oraliqdagi har bir o'quvchi uchun summa qo'shiladi"
+          izoh="O'quvchilar soni qaysi oraliqqa tushsa, o'sha oraliqdagi har bir o'quvchi uchun summa qo'shiladi"
         >
+          <div className="grid grid-cols-2 gap-1.5 mb-2.5">
+            {([
+              ["LID", "O'zi qo'shganlar", "Shu oyda unga biriktirilgan va o'quvchiga aylangan lidlar"],
+              ["FILIAL", "Filial o'quvchilari", "Filialdagi barcha faol o'quvchilar"],
+            ] as const).map(([k, nom, izoh]) => (
+              <button key={k} type="button" onClick={() => setKpiAsos(k)}
+                className={cn("text-left rounded-lg border px-2.5 py-2 transition-colors",
+                  kpiAsos === k ? "border-indigo-500 bg-indigo-50 dark:bg-indigo-950/30"
+                                : "border-neutral-200 dark:border-white/10")}>
+                <span className="block text-[12px] font-semibold text-neutral-800 dark:text-neutral-200">{nom}</span>
+                <span className="block text-[10.5px] text-neutral-500 dark:text-neutral-400 leading-snug">{izoh}</span>
+              </button>
+            ))}
+          </div>
           <TiersEditor rows={kpiQatorlar} onChange={(r) => { setKpiQatorlar(r); setXato(""); }} />
         </StavkaQismi>
 

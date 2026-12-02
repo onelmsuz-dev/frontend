@@ -123,17 +123,30 @@ export function DebtorsSection() {
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ism, telefon, guruh..."
               className={cn(FIELD_CLS, "pl-8 w-52")} />
           </div>
-          <select value={tanlanganOy} onChange={(e) => setOy(e.target.value)}
-            aria-label="Qaysi oy qarzi" className={cn(FIELD_CLS, "w-44")}>
-            <option value="">Barcha qarzlar</option>
-            {oylar.map((m) => <option key={m} value={m}>{oyYorligi(m)} qarzi</option>)}
-          </select>
+
           <GhostBtn onClick={charge} disabled={charging}>
             <RefreshCw className={cn("w-3.5 h-3.5", charging && "animate-spin")} />
             {charging ? "Hisoblanmoqda..." : "Oylik to'lovni hisoblash"}
           </GhostBtn>
         </PanelHead>
         {chargeMsg && <p className="px-5 pt-3 text-[12px] text-neutral-500 dark:text-neutral-400">{chargeMsg}</p>}
+
+        {/* OY BO'YICHA (Doniyorjon, 2026-12-02) — faqat oylar, tugma bilan.
+            Oy tanlansa ro'yxatda faqat O'SHA oyda qarzi qolganlar va aynan
+            o'sha oyning qolgan summasi. */}
+        {oylar.length > 0 && (
+          <div className="flex gap-1.5 overflow-x-auto px-5 pt-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {[{ k: "", nom: "Barchasi" }, ...oylar.map((m) => ({ k: m, nom: oyYorligi(m) }))].map((o) => (
+              <button key={o.k || "hammasi"} type="button" onClick={() => setOy(o.k)}
+                className={cn("shrink-0 px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-colors",
+                  tanlanganOy === o.k
+                    ? "bg-red-600 text-white border-red-600"
+                    : "border-neutral-200 dark:border-white/10 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-white/5")}>
+                {o.nom}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <Table>
@@ -174,9 +187,6 @@ export function DebtorsSection() {
                         <TableCell className="text-[13px] text-neutral-500 dark:text-neutral-400">{sg?.group?.teacher?.user?.name ?? "—"}</TableCell>
                         <TableCell className="text-right text-[13px] font-bold text-red-600 dark:text-red-400 tabular-nums">
                           {formatCurrency(qarzi(s))}
-                          {tanlanganOy && qarzi(s) < Math.abs(s.balance) && (
-                            <p className="text-[11px] font-normal text-neutral-400">jami {formatCurrency(Math.abs(s.balance))}</p>
-                          )}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center justify-end gap-1">

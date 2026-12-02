@@ -93,6 +93,8 @@ type Membership = {
   group?: { name?: string };
   /** Muzlatishlar — "hozir muzlatilganmi" `lib/freeze` bilan. */
   freezes?: FreezeLike[];
+  /** Rejalashtirilgan chiqish (2026-12-01) — shu kundan guruhda yo'q. */
+  plannedLeaveAt?: string | null;
 };
 
 /** Oldingi (chiqib ketgan) a'zolik — ro'yxat uchun yetarli maydonlar. */
@@ -211,6 +213,9 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
   // etsa ham modal yopilar va ekranda hech narsa chiqmasdi — xato
   // "hech narsa bo'lmayapti" bo'lib ko'rinardi (2026-09-11).
   const [exitErr,      setExitErr]      = useState("");
+  /** Chiqish sanasi (2026-12-01) — shu kundan guruhda yo'q. Bugun = eski xulq. */
+  const [exitDate,     setExitDate]     = useState("");
+  const [planCancelling, setPlanCancelling] = useState<string | null>(null);
 
   /** null → yopiq; { sg: null } → yangi guruhga QO'SHISH; { sg } → SHU guruhni almashtirish. */
   const [groupModal,      setGroupModal]      = useState<{ sg: any | null } | null>(null);
@@ -650,12 +655,13 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
    * ko'rsatadi. Jurnalga ham o'sha satr yoziladi, ya'ni ekran bilan tarix
    * bir-biriga zid gapirmaydi.
    */
-  async function openExit(sg: any) {
-    setExitTarget(sg); setExitErr("");
+  async function openExit(sg: any, sana?: string) {
+    const kun = sana ?? businessTodayStr();
+    setExitTarget(sg); setExitErr(""); setExitDate(kun);
     setExitInfo(null); setExitPartial(false); setExitKeep("");
     setExitLoading(true);
     try {
-      const r = await fetch(`/api/student-groups/${sg.id}/exit-preview`);
+      const r = await fetch(`/api/student-groups/${sg.id}/exit-preview?date=${kun}`);
       if (r.ok) {
         const d = await r.json();
         setExitInfo(d);
@@ -687,6 +693,7 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           enrollmentStatus: "CHIQIB_KETGAN",
+          ...(exitDate && exitDate !== businessTodayStr() ? { leaveDate: exitDate } : {}),
           ...(exitPartial ? { exitSettlement: { keepAmount: keep } } : {}),
         }),
       });
@@ -704,7 +711,9 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
       const others = (student?.groups ?? []).filter(
         (g: any) => g.id !== sg.id && g.enrollmentStatus !== "CHIQIB_KETGAN",
       );
-      if (others.length === 0) {
+      // Kelajak sana — faqat rejalashtirildi, o'quvchi hozircha faol qoladi.
+      const rejalashtirildi = !!exitDate && exitDate > businessTodayStr();
+      if (others.length === 0 && !rejalashtirildi) {
         await fetch(`/api/students/${id}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ isActive: false }),
@@ -713,6 +722,18 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
       revalidateAll();
       setExitTarget(null); setExitInfo(null);
     } finally { setExiting(false); }
+  }
+
+  /** Rejalashtirilgan chiqishni bekor qilish. */
+  async function cancelPlannedLeave(sgId: string) {
+    setPlanCancelling(sgId);
+    try {
+      const r = await fetch(`/api/student-groups/${sgId}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cancelPlannedLeave: true }),
+      });
+      if (r.ok) revalidateAll();
+    } finally { setPlanCancelling(null); }
   }
 
   // ALMASHTIRISHDA DAVR HISOBI — oldindan, hech narsa yozmasdan.
@@ -1246,13 +1267,50 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
         subtitle={`${student.name} — ${exitTarget?.group?.name ?? "guruh"}`}
         footer={
           <>
-            <Button onClick={exitGroup} disabled={exiting}
+            <Button onClick={exitGroup} disabled={exiting || exitLoading || !!exitInfo?.blocked}
               className="flex-1 h-9 bg-red-600 hover:bg-red-700 text-white text-[13px]">
-              {exiting ? "Chiqarilmoqda..." : "Ha, chiqarish"}
+              {exiting ? "Saqlanmoqda..." : exitDate > businessTodayStr() ? "Rejalashtirish" : "Ha, chiqarish"}
             </Button>
             <Button variant="outline" className="h-9 px-4 text-[13px]" onClick={() => setExitTarget(null)}>Bekor</Button>
           </>
         }>
+        {exitTarget && (() => {
+          const bugun = businessTodayStr();
+          const kelajak = exitDate > bugun;
+          const otgan = !!exitDate && exitDate < bugun;
+          const surish = (n: number) => {
+            const d = new Date(`${bugun}T12:00:00`); d.setDate(d.getDate() + n);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          };
+          const bekorlar: { month: string | null; amount: number }[] = exitInfo?.voidPeriods ?? [];
+          return (
+            <div className="mb-3 space-y-2">
+              <FormField label="Qaysi kundan guruhda yo'q"
+                hint="O'tgan sana — darhol chiqariladi. Kelgusi sana — o'sha kuni avtomatik chiqariladi">
+                <DatePicker value={exitDate} min={surish(-62)} max={surish(92)}
+                  onChange={(v) => { if (v) void openExit(exitTarget, v); }} />
+              </FormField>
+              {kelajak && !exitInfo?.blocked && (
+                <p className="text-[12px] text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/30 rounded-lg px-3 py-2">
+                  O&apos;quvchi {formatUzDate(exitDate)}{" "}gacha guruhda qoladi va shu kuni avtomatik chiqariladi.
+                  Undan keyingi davrlar uchun qarz yozilmaydi.
+                </p>
+              )}
+              {otgan && bekorlar.length > 0 && !exitInfo?.blocked && (
+                <p className="text-[12px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 rounded-lg px-3 py-2">
+                  Shu sanadan keyin yozilgan qarz bekor qilinadi:{" "}
+                  {bekorlar.map((b) => `${b.month ?? "davr"} — ${formatNumber(b.amount)}`).join(", ")}{" "}so&apos;m
+                </p>
+              )}
+              {exitInfo?.blocked && (
+                <p className="text-[12px] text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2">
+                  {exitInfo.blocked}
+                </p>
+              )}
+            </div>
+          );
+        })()}
+
         {/* QARZ BO'YICHA QAROR.
             Standart — "to'liq qarz qolsin", ya'ni bugungi xulq. Markaz
             o'zi tanlamaguncha bironta raqam o'z-o'zidan o'zgarmaydi. */}
@@ -2240,6 +2298,20 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
                           <UserCheck className="w-3.5 h-3.5" />
                           {activating === sg.id ? "Faollashtirilmoqda..." : "Faollashtirish"}
                         </button>
+                      )}
+
+                      {sg.plannedLeaveAt && (
+                        <div className="flex items-center justify-between gap-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 px-2.5 py-1.5">
+                          <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                            {formatUzDate(sg.plannedLeaveAt)}{" "}dan chiqadi
+                          </span>
+                          {canManageGroups && (
+                            <button onClick={() => cancelPlannedLeave(sg.id)} disabled={planCancelling === sg.id}
+                              className="text-[11px] font-semibold text-amber-800 dark:text-amber-200 hover:underline disabled:opacity-50">
+                              {planCancelling === sg.id ? "..." : "Bekor qilish"}
+                            </button>
+                          )}
+                        </div>
                       )}
 
                       {canManageGroups && !tugagan && (
