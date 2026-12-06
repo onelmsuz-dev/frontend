@@ -305,13 +305,27 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
   // Har bir guruh alohida faollashtiriladi: o'quvchi ingliz tiliga to'lab,
   // matematikada hali sinovda bo'lishi mumkin. Ilgari bitta tugma "birinchi"
   // a'zolikni faollashtirardi va ikkinchisiga yo'l yo'q edi.
-  async function activateMembership(sg: any) {
+  /**
+   * FAOLLASHTIRISH SANASI (Mindset, 2026-12-06). O'quvchi kechagi sana bilan
+   * qo'shilgan bo'lsa, qaysi kundan faol ekanini so'raymiz: sinov darslari
+   * tekin (bugundan) yoki u aslida o'sha kundan o'qiyapti (qo'shilgan kundan).
+   * Ilgari doim "bugun" yozilardi va kelgan kunning darsi pulsiz qolardi.
+   */
+  type FaolAzolik = { id: string; joinedAt?: string | null; group?: { name?: string } };
+  const [faolTarget, setFaolTarget] = useState<FaolAzolik | null>(null);
+  function onActivateClick(sg: FaolAzolik) {
+    const qoshilgan = sg?.joinedAt ? String(sg.joinedAt).slice(0, 10) : null;
+    if (qoshilgan && qoshilgan < businessTodayStr()) { setFaolTarget(sg); return; }
+    void activateMembership(sg);
+  }
+
+  async function activateMembership(sg: any, activateFrom?: string) {
     if (!sg) return;
     setActivating(sg.id);
     try {
       const res = await fetch(`/api/student-groups/${sg.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enrollmentStatus: "FAOL" }),
+        body: JSON.stringify({ enrollmentStatus: "FAOL", ...(activateFrom ? { activateFrom } : {}) }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -1261,6 +1275,39 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
       <ReceiptModal paymentId={receiptId} open={!!receiptId}
         onClose={() => setReceiptId(null)} />
 
+      {/* Faollashtirish — qaysi kundan (kechagi sana bilan qo'shilgan o'quvchi) */}
+      <Modal open={!!faolTarget} onClose={() => setFaolTarget(null)}
+        title="Qaysi kundan faol?"
+        subtitle={`${student.name} — ${faolTarget?.group?.name ?? "guruh"}`}
+        footer={<Button variant="outline" className="h-9 px-4 text-[13px]" onClick={() => setFaolTarget(null)}>Bekor</Button>}>
+        {faolTarget && (() => {
+          const qoshilgan = String(faolTarget.joinedAt).slice(0, 10);
+          const bugun = businessTodayStr();
+          const tanla = (sana?: string) => { const sg = faolTarget; setFaolTarget(null); void activateMembership(sg, sana); };
+          return (
+            <div className="space-y-2">
+              <p className="text-[12px] text-neutral-500 dark:text-neutral-400">
+                To&apos;lov tanlangan kundan hisoblanadi.
+              </p>
+              <button type="button" onClick={() => tanla(qoshilgan)}
+                className="w-full text-left rounded-xl border border-neutral-200 dark:border-white/10 px-3.5 py-3 hover:border-indigo-400">
+                <span className="block text-[13px] font-semibold">Qo&apos;shilgan kundan — {formatUzDate(qoshilgan)}</span>
+                <span className="block text-[11.5px] text-neutral-500 dark:text-neutral-400">
+                  O&apos;quvchi o&apos;sha kundan beri o&apos;qiyapti — o&apos;tgan darslar ham to&apos;lovga kiradi
+                </span>
+              </button>
+              <button type="button" onClick={() => tanla(undefined)}
+                className="w-full text-left rounded-xl border border-neutral-200 dark:border-white/10 px-3.5 py-3 hover:border-indigo-400">
+                <span className="block text-[13px] font-semibold">Bugundan — {formatUzDate(bugun)}</span>
+                <span className="block text-[11.5px] text-neutral-500 dark:text-neutral-400">
+                  Oldingi kunlar sinov darsi edi — ular tekin
+                </span>
+              </button>
+            </div>
+          );
+        })()}
+      </Modal>
+
       {/* Guruhdan chiqarish — aynan tanlangan a'zolik */}
       <Modal open={!!exitTarget} onClose={() => { setExitTarget(null); setExitInfo(null); setExitErr(""); }}
         title="Guruhdan chiqarish"
@@ -1980,6 +2027,11 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
                     studentId={student.id}
                     studentName={student.name}
                     balance={student.balance ?? 0}
+                    // Qarzi qolgan oylar — "qaysi oy uchun" tanlovi.
+                    months={Object.entries((student as { groupLedger?: { months?: Record<string, { open?: { month: string | null; left: number }[] }> } }).groupLedger?.months ?? {})
+                      .flatMap(([gid, g]) => (g.open ?? [])
+                        .filter((o) => o.month && o.left > 0)
+                        .map((o) => ({ groupId: gid, month: o.month as string, left: o.left })))}
                     // Faol a'zoliklar + har birining qarzi. Ikkitadan
                     // ko'p bo'lsa oynada guruh tanlovi chiqadi.
                     groups={activeSgs.map((sg: any) => ({
@@ -2293,7 +2345,7 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
                       )}
 
                       {isTrial && (
-                        <button onClick={() => activateMembership(sg)} disabled={activating === sg.id}
+                        <button onClick={() => onActivateClick(sg)} disabled={activating === sg.id}
                           className="w-full flex items-center justify-center gap-1.5 h-8 rounded-lg text-[12px] font-semibold bg-green-600 hover:bg-green-700 text-white transition-colors disabled:opacity-60">
                           <UserCheck className="w-3.5 h-3.5" />
                           {activating === sg.id ? "Faollashtirilmoqda..." : "Faollashtirish"}

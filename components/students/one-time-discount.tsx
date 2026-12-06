@@ -25,13 +25,22 @@ import { formatNumber } from "@/lib/money";
  */
 
 const fmt = (v: number) => formatNumber(v);
+const OYLAR = ["Yanvar","Fevral","Mart","Aprel","May","Iyun","Iyul","Avgust","Sentabr","Oktabr","Noyabr","Dekabr"];
+/** "2026-11" → "Noyabr 2026". */
+const oyNomiYil = (m: string) => `${OYLAR[Number(m.slice(5, 7)) - 1] ?? m} ${m.slice(0, 4)}`;
 
 export function OneTimeDiscount({
-  studentId, studentName, balance, groups = [], onDone,
+  studentId, studentName, balance, groups = [], months = [], onDone,
 }: {
   studentId: string; studentName: string; balance: number;
   /** O'quvchining faol guruhlari va ularning qarzi. */
   groups?: { groupId: string; name: string; debt: number }[];
+  /**
+   * Qarzi qolgan oylar (guruh bo'yicha) — "qaysi oy uchun" tanlovi
+   * (Mindset, 2026-12-06: noyabrdagi kelmagan kunlar uchun chegirma
+   * dekabrga tushib qolardi).
+   */
+  months?: { groupId: string; month: string; left: number }[];
   onDone: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -39,8 +48,20 @@ export function OneTimeDiscount({
   const [note, setNote] = useState("");
   // "" — barcha qarzli guruhlar orasida teng bo'linsin (eski xulq).
   const [groupId, setGroupId] = useState("");
+  // "" — oy tanlanmagan: eng eski qarz yopiladi (eski xulq).
+  const [oy, setOy] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+
+  // Tanlangan guruh bo'lsa — faqat uning oylari; bo'lmasa hammasi oy bo'yicha jamlanadi.
+  const oylar = (() => {
+    const m = new Map<string, number>();
+    for (const x of months) {
+      if (groupId && x.groupId !== groupId) continue;
+      m.set(x.month, (m.get(x.month) ?? 0) + x.left);
+    }
+    return [...m].map(([month, left]) => ({ month, left })).sort((a, b) => a.month.localeCompare(b.month));
+  })();
 
   const n = Number(amount) || 0;
   const debt = Math.max(0, -balance);
@@ -54,18 +75,19 @@ export function OneTimeDiscount({
         body: JSON.stringify({
           studentId, amount: n, note: note.trim(),
           ...(groupId ? { groupId } : {}),
+          ...(oy ? { month: oy } : {}),
         }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j?.error ?? "Saqlab bo'lmadi");
-      setOpen(false); setAmount(""); setNote(""); setGroupId("");
+      setOpen(false); setAmount(""); setNote(""); setGroupId(""); setOy("");
       onDone();
     } catch (e) { setErr((e as Error).message); }
     finally { setSaving(false); }
   }
 
   function close() {
-    setOpen(false); setAmount(""); setNote(""); setGroupId(""); setErr("");
+    setOpen(false); setAmount(""); setNote(""); setGroupId(""); setOy(""); setErr("");
   }
 
   return (
@@ -126,6 +148,30 @@ export function OneTimeDiscount({
               {groupId
                 ? "Chegirma faqat shu guruhga yoziladi."
                 : "Guruh tanlanmasa qarzi bor guruhlar orasida teng bo'linadi."}
+            </p>
+          </div>
+        )}
+
+        {oylar.length > 0 && (
+          <div>
+            <label className="block text-[11px] font-semibold text-neutral-500 dark:text-neutral-400
+                              mb-1.5 uppercase tracking-wide">
+              Qaysi oy uchun
+            </label>
+            <select value={oy} onChange={(e) => setOy(e.target.value)}
+              className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700
+                         bg-white dark:bg-neutral-900 px-3 py-2 text-sm
+                         text-neutral-900 dark:text-neutral-100 focus:outline-none
+                         focus:ring-2 focus:ring-neutral-900/10 dark:focus:ring-white/10">
+              <option value="">Tanlanmasa — eng eski qarzdan</option>
+              {oylar.map((o) => (
+                <option key={o.month} value={o.month}>
+                  {oyNomiYil(o.month)} — {fmt(o.left)}{" "}so&apos;m qarz
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-neutral-400 dark:text-neutral-500">
+              {oy ? "Chegirma aynan shu oyning qarzidan ayiriladi." : "Oy tanlanmasa eng eski qarz yopiladi."}
             </p>
           </div>
         )}
