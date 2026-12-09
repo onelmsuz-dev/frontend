@@ -999,7 +999,11 @@ export default function StudentDetailPage({ params }: { params: Promise<{ id: st
   // ko'rinmasdi. Xodim uchun bu "tizim bu o'quvchini hisoblamayapti"
   // degani edi, aslida esa hisoblagan va chegirma to'liq qoplagan.
   const chegirmaQoplagan: any[] = (student.charges ?? [])
-    .filter((c: any) => (c.discountAmount ?? 0) > 0 && !c.voidedAt)
+    // DISCOUNT qatori (qoida mavjud davrga keyin qo'llanganda yoziladigan
+    // musbat kompensatsiya) ham `discountAmount` ga ega — u pastdagi
+    // ro'yxatda allaqachon bor. Bu yerga ham tushsa bitta chegirma ikki
+    // marta, ikki xil summa bilan chiqardi (Mindset, 2026-12-09).
+    .filter((c: any) => (c.discountAmount ?? 0) > 0 && !c.voidedAt && c.reason !== "DISCOUNT")
     .slice(0, 5);
 
   /** Shu guruhdagi eng so'nggi chegirmali qarz qatori (`charges` — yangi→eski). */

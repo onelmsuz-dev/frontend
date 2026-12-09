@@ -38,6 +38,10 @@ type Charge = { id: string; amount?: number | null; discountAmount?: number | nu
 /** Qo'lda berilgan bir martalik chegirmami (tizim kreditlari va qaytarishlar emas) — faqat u bekor qilinadi. */
 const birMartalikmi = (c: Charge) => (c.amount ?? 0) > 0 && !/\[(qoida|davr|yakun|qaytdi):/.test(c.note ?? "");
 
+/** Izohdagi ichki belgilar (`[qoida:…]`, `[davr:…]`, `[oy:…]`) — foydalanuvchiga ko'rsatilmaydi. */
+const tozaIzoh = (s: string | null | undefined) =>
+  (s ?? "").replace(/\s*\[[a-z]+:[^\]]*\]/g, "").replace(/\s+:/g, ":").trim();
+
 const CARD = "glass-panel border border-white/60 dark:border-white/10 rounded-2xl";
 export function StudentFinance({
   balance, nextDue, payments, covered, discounts, groupName, paymentGroup,
@@ -134,7 +138,7 @@ export function StudentFinance({
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{c.discountLabel || "Chegirma qoidasi"}</p>
               <p className="truncate text-[12px] text-neutral-500 dark:text-neutral-400">
-                {groupName(c.groupId)}{c.note ? ` · ${c.note}` : ""}
+                {groupName(c.groupId)}{tozaIzoh(c.note) ? ` · ${tozaIzoh(c.note)}` : ""}
               </p>
             </div>
             <p className="shrink-0 text-right text-[12.5px] tabular-nums">
@@ -150,7 +154,7 @@ export function StudentFinance({
             <div key={`b-${c.id}`} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">
-                  {qaytgan ? "Chegirma qaytarildi" : c.discountLabel || c.note || "Bir martalik chegirma"}
+                  {qaytgan ? "Chegirma qaytarildi" : c.discountLabel || tozaIzoh(c.note) || "Bir martalik chegirma"}
                 </p>
                 <p className="truncate text-[12px] text-neutral-500 dark:text-neutral-400">
                   {groupName(c.groupId)} · {qaytgan ? "shu oyga qarz bo'lib qaytdi" : birMartalikmi(c) ? "bir martalik" : "qoidadan"}
