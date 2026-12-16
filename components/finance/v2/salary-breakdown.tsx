@@ -124,7 +124,9 @@ export function SalaryBreakdown({ teacherId, month, branchQs, onClose }: {
                         {foizli && <td className={cn(td, "font-semibold")}>{som(q.teacherPart ?? 0)}</td>}
                         <td className={cn(td, "text-left text-[11.5px] text-neutral-600 dark:text-neutral-300")}>
                           {(q.payments ?? []).length === 0
-                            ? <span className="text-neutral-300">to&apos;lov yo&apos;q</span>
+                            ? (q.collected > 0
+                                ? <span className="text-neutral-400">shu oyda yo&apos;q — oldingi to&apos;lovdan yopilgan</span>
+                                : <span className="text-neutral-300">to&apos;lov yo&apos;q</span>)
                             : q.payments!.map((t, i) => (
                                 <span key={i} className="block whitespace-nowrap">
                                   {`${kunOy(t.date)} · ${som(t.amount)} → `}
