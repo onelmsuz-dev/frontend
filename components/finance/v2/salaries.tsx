@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import useSWR from "swr";
-import { BadgeCheck, CheckCircle, Clock, RefreshCw } from "lucide-react";
+import { BadgeCheck, CheckCircle, Clock, ListTree, RefreshCw } from "lucide-react";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { Pagination, usePagination } from "@/components/ui/pagination";
 import { TolandiOyna } from "@/components/salary-advance/tolandi-oyna";
@@ -14,6 +14,7 @@ import { salaryDisplay, salaryTypeLabel } from "@/lib/salary";
 import { formatCurrency } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { Empty, MiniStat, Panel, PanelHead, PrimaryBtn, Skeleton, Th, fetcher, royxat } from "./ui";
+import { SalaryBreakdown } from "./salary-breakdown";
 
 /** To'langan qatorda — to'lash paytidagi nusxa (keyin qayta hisoblanmaydi). */
 const hisoblanganOf = (r: OylikQatori): number =>
@@ -38,6 +39,7 @@ export function TeacherSalariesSection({
   const [msg,        setMsg]        = useState("");
   const [tolash,     setTolash]     = useState<OylikQatori | null>(null);
   const [yopilmaganKorin, setYopilmaganKorin] = useState(false);
+  const [tafsilot, setTafsilot] = useState<string | null>(null);
 
   const qs = useBranchQueryString({ month });
   const { data: raw, isLoading, mutate } = useSWR(`/api/teacher-salaries${qs}`, fetcher);
@@ -254,7 +256,13 @@ export function TeacherSalariesSection({
                             </span>
                           )}
                         </TableCell>
-                        <TableCell className="text-right">
+                        <TableCell className="text-right whitespace-nowrap">
+                          {s.teacherId && (
+                            <button onClick={() => setTafsilot(s.teacherId!)} title="Oylik qanday hisoblandi: guruh va o'quvchilar bo'yicha"
+                              className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 mr-1.5 rounded-lg border border-violet-200 dark:border-violet-900/50 text-violet-700 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/30 transition-colors">
+                              <ListTree className="w-3 h-3" /> Tafsilot
+                            </button>
+                          )}
                           {s.status !== "PAID" && (
                             <button onClick={() => markAsPaid(s)} disabled={payingId === s.id}
                               className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50">
@@ -284,6 +292,11 @@ export function TeacherSalariesSection({
         <p className="text-[11.5px] text-neutral-500 dark:text-neutral-400">
           {"O'qituvchi oyligi Xarajatlarga avtomatik yozilmaydi. Qo'lda yozsangiz, TO'LIQ hisoblangan summani yozing (avans ham shu summa ichida)."}
         </p>
+      )}
+
+      {tafsilot && (
+        <SalaryBreakdown teacherId={tafsilot} month={month} branchQs={qs}
+          onClose={() => setTafsilot(null)} />
       )}
 
       {tolashQator && (

@@ -51,6 +51,7 @@ export interface AvansQatori {
 /** O'qituvchi oyligi qatori (GET /teacher-salaries) — avans maydonlari bilan. */
 export interface OylikQatori {
   id: string;
+  teacherId?: string;
   month: string;
   status: "PENDING" | "PAID";
   calculatedSalary: number;

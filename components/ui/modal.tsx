@@ -9,7 +9,7 @@ interface ModalProps {
   subtitle?: string;
   children: React.ReactNode;
   footer: React.ReactNode;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
 }
 
 const modalScrollCls =
@@ -28,6 +28,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
         size === "sm" && "sm:max-w-sm",
         size === "md" && "sm:max-w-md",
         size === "lg" && "sm:max-w-lg",
+        size === "xl" && "sm:max-w-4xl",
       )}
     >
       <div className={cn(
