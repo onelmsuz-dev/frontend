@@ -6,7 +6,7 @@ import useSWR, { mutate } from "swr";
 import { ChevronLeft, ChevronRight, CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetcher } from "@/lib/fetcher";
-import { attendanceFrom, kunUz } from "@/lib/attendance-from";
+import { attendanceFrom, kunUz, frozenOn, muzlatishMatni } from "@/lib/attendance-from";
 import { businessMinutesOfDay, businessToday, toDateStr } from "@/lib/time";
 import { ATTENDANCE_GRACE_MINUTES } from "@/lib/form-constants";
 import { UZ_MONTHS_SHORT, UZ_WEEKDAYS } from "@/lib/date-uz";
@@ -111,7 +111,8 @@ export function GroupAttendanceGrid({
    * u holda server xabari (`saveErr`) chiqadi.
    */
   function sababi(
-    sg: { enrollmentStatus?: string; joinedAt?: string | null; student?: { joinedAt?: string | null } | null },
+    sg: { enrollmentStatus?: string; joinedAt?: string | null; student?: { joinedAt?: string | null } | null;
+          freezes?: { from: string; to?: string | null }[] },
     ds: string,
   ): string | null {
     if (!canMark) return "Davomat belgilashga ruxsatingiz yo'q";
@@ -123,6 +124,9 @@ export function GroupAttendanceGrid({
     if (sg.enrollmentStatus === "CHIQIB_KETGAN") return "O'quvchi guruhdan chiqib ketgan — davomatini o'zgartirib bo'lmaydi";
     const from = attendanceFrom(sg.joinedAt, sg.student?.joinedAt);
     if (from && ds < from) return `O'quvchi bu kunda guruhda emas edi — ${kunUz(from)} dan qo'shilgan`;
+    // Muzlatilgan kunga davomat yo'q (Juniors, 2026-12-14) — server ham rad etadi.
+    const muz = frozenOn(sg.freezes, ds);
+    if (muz) return `Muzlatilgan (${muzlatishMatni(muz)}) — davomat belgilanmaydi`;
     if (ds === todayStr && !darsBoshlandi) return `Dars hali boshlanmagan — soat ${startTime} dan belgilanadi`;
     return null;
   }
@@ -231,6 +235,7 @@ export function GroupAttendanceGrid({
     for (const sg of roster) {
       const from = attendanceFrom(sg.joinedAt, sg.student?.joinedAt);
       if (from && ds < from) continue;
+      if (frozenOn(sg.freezes, ds)) continue;
       applicable++;
       const rec = recordMap.get(`${sg.studentId}|${ds}`);
       if (rec) { counts[rec.status]++; marked++; }
@@ -477,9 +482,15 @@ export function GroupAttendanceGrid({
                       const key = `${sg.studentId}|${ds}`;
                       const sababAyt = () => setInfo(`${kunUz(ds)}, ${s?.name}: ${sabab}`);
                       const bayram = bayramlar.get(ds);
+                      const muz = applicable ? frozenOn(sg.freezes, ds) : null;
                       return (
                         <td key={ds} className="px-2 py-1.5 text-center">
-                          {bayram && !status ? (
+                          {muz && !status ? (
+                            <span title={sabab ?? undefined} onClick={sababAyt}
+                              className="inline-flex align-middle items-center justify-center w-14 h-5 rounded-md text-[10px] font-semibold cursor-help bg-sky-100 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300">
+                              Muzlatilgan
+                            </span>
+                          ) : bayram && !status ? (
                             <span title={`Bayram: ${bayram}`} onClick={sababAyt}
                               className="inline-flex align-middle items-center justify-center w-14 h-5 rounded-md text-[10px] font-semibold cursor-help bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300">
                               Bayram

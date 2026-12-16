@@ -16,7 +16,7 @@ import { businessMinutesOfDay, businessToday } from "@/lib/time";
 import {
   ScheduleTabs, filtrla, dushanbadan, type JadvalTab,
 } from "@/components/schedule/schedule-tabs";
-import { attendanceFrom, kunUz } from "@/lib/attendance-from";
+import { attendanceFrom, kunUz, frozenOn, muzlatishMatni } from "@/lib/attendance-from";
 
 const UZ_MONTHS = ["Yanvar","Fevral","Mart","Aprel","May","Iyun","Iyul","Avgust","Sentabr","Oktabr","Noyabr","Dekabr"];
 const UZ_DAYS   = ["Yakshanba","Dushanba","Seshanba","Chorshanba","Payshanba","Juma","Shanba"];
@@ -51,6 +51,7 @@ type Membership = {
   enrollmentStatus?: string;
   leftAt?: string | null;
   joinedAt?: string | null;
+  freezes?: { from: string; to?: string | null }[];
 };
 
 /** Guruh nomini solishtirish kaliti: ortiqcha bo'sh joy va harf kattaligi farq qilmaydi. */
@@ -211,11 +212,16 @@ export default function AttendancePage() {
   // 2026-09-24): bugun qo'shilgan o'quvchiga o'tgan darslar yozilib qolardi.
   const qoshilganKun = (s: { joinedAt?: string | null; groups?: Membership[] }) =>
     attendanceFrom(membership(s)?.joinedAt, s.joinedAt);
-  const enrolled = azolar.filter(s => {
+  const qoshilganlar = azolar.filter(s => {
     const dan = qoshilganKun(s);
     return !dan || dateStr >= dan;
   });
-  const keyinQoshilgan = azolar.filter(s => !enrolled.includes(s));
+  const keyinQoshilgan = azolar.filter(s => !qoshilganlar.includes(s));
+  // MUZLATILGAN KUNDA ro'yxatda YO'Q (Juniors, 2026-12-14): muzlatish
+  // muddatida davomatga kirmaydi, muddat tugagan kundan o'zi qaytadi.
+  // Server ham bu kunga davomat yozmaydi va "belgilanmagan" deb sanamaydi.
+  const muzlatilganlar = qoshilganlar.filter(s => !!frozenOn(membership(s)?.freezes, dateStr));
+  const enrolled = qoshilganlar.filter(s => !muzlatilganlar.includes(s));
   const students     = enrolled.filter(s => membership(s)?.enrollmentStatus !== "SINOV");
   const sinovStudents = enrolled.filter(s => membership(s)?.enrollmentStatus === "SINOV");
 
@@ -670,9 +676,18 @@ export default function AttendancePage() {
           {!studentsLoading && students.length === 0 && (
             <div className="py-12 text-center text-sm text-neutral-400 glass-panel border border-white/60 dark:border-white/10 rounded-2xl">
               {!selectedGroup ? "Guruhni tanlang"
-                : keyinQoshilgan.length > 0 ? "Bu kunda guruhda o'quvchi bo'lmagan"
+                : keyinQoshilgan.length > 0 || muzlatilganlar.length > 0 ? "Bu kunda guruhda o'quvchi bo'lmagan"
                 : "Bu guruhda faol o'quvchi yo'q"}
             </div>
+          )}
+          {!studentsLoading && muzlatilganlar.length > 0 && (
+            <p className="text-[11px] text-sky-700 dark:text-sky-300 px-1">
+              Muzlatilgan, davomatga kirmaydi:{" "}
+              {muzlatilganlar.map(s => {
+                const f = frozenOn(membership(s)?.freezes, dateStr);
+                return `${s.name}${f ? ` (${muzlatishMatni(f)})` : ""}`;
+              }).join(", ")}
+            </p>
           )}
           {!studentsLoading && keyinQoshilgan.length > 0 && (
             <p className="text-[11px] text-neutral-500 dark:text-neutral-400 px-1">
