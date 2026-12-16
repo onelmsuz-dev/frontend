@@ -88,7 +88,12 @@ const oldingiOy = (m: string) => {
 export function davrNomi(m: string, cycleDay?: number | null): string {
   if (!cycleDay) return oyLabel(m);
   const d = siklDavri(m, cycleDay);
-  return davrYorligi(d.start, d.end);
+  const yorliq = davrYorligi(d.start, d.end);
+  // O'TGAN YIL DAVRI YIL BILAN (Juniors, 2026-12-12): "12.10 – 12.11" o'tgan
+  // yilniki ham bo'lishi mumkin edi — kassir 2026-yil deb tanlagan qarz
+  // 2025-yilga yozilgan. Yil chegarasidan o'tgan davrda yil allaqachon bor.
+  const yil = d.start.slice(0, 4);
+  return yil !== businessTodayStr().slice(0, 4) && yil === d.end.slice(0, 4) ? `${yorliq} ${yil}` : yorliq;
 }
 
 /** Ochiq qatorning asosiy yorlig'i — sikl qarzida o'z davri. */
