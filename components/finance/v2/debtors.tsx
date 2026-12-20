@@ -15,12 +15,21 @@ import {
   Empty, FIELD_CLS, GhostBtn, MiniStat, Panel, PanelHead, Skeleton, Th, fetcher, royxat, type Qarzdor,
 } from "./ui";
 
-/** Qarzdor = balans manfiy va guruhdan chiqib ketmagan. */
+/**
+ * Qarzdor = balans manfiy va "ketgan" deb belgilanmagan — Dashboard'dagi
+ * son bilan AYNAN bir qoida (`dashboard.service`: `archivedAt: null`,
+ * `balance < 0`).
+ *
+ * Ilgari ENG OXIRGI qo'shilgan a'zolikka qaralardi (`groups[0]`): o'quvchi
+ * yangi guruhdan chiqib, eskisida o'qishda davom etsa yoki qarzi chiqib
+ * ketgan guruhda qolsa — profilda qarzdor, bu ro'yxatda esa yo'q edi
+ * (BePro, 17.12: Dashboard'da 25, Moliya'da 22; Xayitova Zarnigor).
+ */
 export function useDebtors() {
   const { data, isLoading } = useStudents();
   const all = royxat<Qarzdor>(data);
   const debtors = all
-    .filter((s) => s.balance < 0 && s.groups?.[0]?.enrollmentStatus !== "CHIQIB_KETGAN")
+    .filter((s) => s.balance < 0 && !s.archivedAt)
     .sort((a, b) => a.balance - b.balance);
   const total = debtors.reduce((sum, s) => sum + Math.abs(s.balance), 0);
   return { debtors, total, isLoading };
@@ -66,7 +75,7 @@ export function DebtorsSection() {
     if (!s) return filtered;
     return filtered.filter((d) =>
       d.name?.toLowerCase().includes(s) || d.phone?.includes(s) ||
-      d.groups?.[0]?.group?.name?.toLowerCase().includes(s));
+      (d.groups ?? []).some((g) => g.group?.name?.toLowerCase().includes(s)));
   }, [filtered, q]);
   const pg = usePagination(list, q + "|" + tanlanganOy);
   const eng = filtered[0];
@@ -169,7 +178,8 @@ export function DebtorsSection() {
                     </TableRow>
                   ))
                 : pg.items.map((s) => {
-                    const sg = s.groups?.[0];
+                    // Faol a'zolik ustun — eng oxirgisi chiqib ketilgan guruh bo'lishi mumkin.
+                    const sg = s.groups?.find((g) => g.enrollmentStatus !== "CHIQIB_KETGAN") ?? s.groups?.[0];
                     return (
                       <TableRow key={s.id} className="hover:bg-white/60 dark:hover:bg-white/10 transition-colors">
                         <TableCell>

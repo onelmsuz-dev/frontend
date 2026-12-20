@@ -25,6 +25,7 @@ export interface Xarajat { id: string; category: string; description: string; am
 export interface XarajatKategoriya { id: string; name: string }
 export interface Qarzdor {
   id: string; name: string; balance: number; phone?: string | null; parentPhone?: string | null;
+  archivedAt?: string | null;
   groups?: {
     enrollmentStatus?: string;
     group?: { name?: string; teacher?: { user?: { name?: string } } };
