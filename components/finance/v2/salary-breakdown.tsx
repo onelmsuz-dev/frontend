@@ -30,6 +30,8 @@ interface Guruh {
 interface Tafsilot {
   teacher: { id: string; name: string; salaryType: string; salary: number };
   month: string;
+  /** Oylik asosi: TUSHUM — to'langan puldan, YOZILGAN — shu oy uchun yozilgan summadan. */
+  basis?: "TUSHUM" | "YOZILGAN";
   totals: { totalCollected: number; calculatedSalary: number; chargedTotal: number;
             expectedSalary: number; bonusAmount: number };
   saved: { status: string; totalCollected: number; calculatedSalary: number } | null;
@@ -64,7 +66,8 @@ export function SalaryBreakdown({ teacherId, month, branchQs, onClose }: {
   return (
     <Modal open onClose={onClose} size="xl"
       title={data ? `${data.teacher.name}: ${OyNomi(month)} oyligi qanday hisoblandi` : "Oylik tafsiloti"}
-      subtitle={foizli ? `Foiz: ${data?.teacher.salary}% — shu oy uchun to'langan puldan` : undefined}
+      subtitle={foizli ? `Foiz: ${data?.teacher.salary}% — ${data?.basis === "YOZILGAN"
+        ? "shu oy uchun yozilgan summadan (to'lanishi kerak bo'lgan)" : "shu oy uchun to'langan puldan"}` : undefined}
       footer={<Button variant="outline" className="h-10 px-4 text-[13px]" onClick={onClose}>Yopish</Button>}>
       {isLoading && <p className="text-[13px] text-neutral-400">Hisoblanmoqda...</p>}
       {data?.error && <p className="text-[13px] text-red-500">{data.error}</p>}
